@@ -1,0 +1,107 @@
+name: Notes pictures
+
+# Manual only. Builds a private app at one commit, read with a read-only deploy key.
+# This log and everything saved here is public: tool output goes to a file on the runner that is
+# never saved, and only file names with line numbers are printed.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA of the app's repo
+        required: true
+
+permissions: {}
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_SERIAL: emulator-5554
+      IMAGE: system-images;android-30;default;x86_64
+    steps:
+      - name: Check the SHA
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: Shomer-TCL/notes
+          ref: ${{ inputs.sha }}
+          ssh-key: ${{ secrets.NOTES_READ_KEY }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/
+            /common/
+            /gradle/
+            /notes/
+            /build.gradle
+            /gradle.properties
+            /gradlew
+            /settings.gradle
+      - name: Build an emulator-only debug APK
+        shell: bash
+        run: |
+          test ! -e signing
+          test "$(git rev-parse HEAD)" = "${{ inputs.sha }}"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.1' platform-tools emulator "$IMAGE" >"$RUNNER_TEMP/sdk.log" 2>&1
+          # Only this disposable checkout: the signing hook needs signing/, which is not checked out.
+          test "$(grep -c 'signing/' gradle/app.gradle)" = 1
+          sed -i '/signing\//d' gradle/app.gradle
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --quiet --console=plain :notes:app:assembleDebug >"$RUNNER_TEMP/build.log" 2>&1; then
+            echo "Build failed. Places named by the build:"
+            grep -oE '[A-Za-z0-9_.-]+\.(java|kt|xml|gradle):[0-9]+' "$RUNNER_TEMP/build.log" | sort -u | head -60 || true
+            exit 1
+          fi
+      - name: Take the pictures on Android 11
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n ci -k "$IMAGE" -f >/dev/null
+          "$ANDROID_HOME/emulator/emulator" -avd ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          ready=0
+          for attempt in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && adb shell pm path android >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [[ "$ready" != 1 ]]; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+          adb shell wm size 240x320
+          adb shell wm density 160
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install notes/android/app/build/outputs/apk/debug/app-debug.apk
+          ok=0
+          python3 .github/theme/theme_pics.py com.shomer.notes .github/theme/plan.json "$RUNNER_TEMP/pictures" >"$RUNNER_TEMP/pictures.log" 2>&1 || ok=1
+          ls "$RUNNER_TEMP/pictures"
+          if [[ "$ok" = 1 ]]; then
+            echo "Problems. Screens without the app in front, or a crash, and the places named:"
+            sed -n '/^PROBLEMS:/,$p' "$RUNNER_TEMP/pictures.log" | grep -oE '^(light|dark) (CRASH|[a-z0-9-]+)|[A-Za-z0-9_]+\.java:[0-9]+' | head -60 || true
+            exit 1
+          fi
+          echo "No crash, every screen opened"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures/*.png
+          retention-days: 5

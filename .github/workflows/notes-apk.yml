@@ -1,0 +1,70 @@
+name: Notes APK (unsigned)
+
+# Manual only. Builds a private app at one commit, read with a read-only deploy key.
+# This log and everything saved here is public: tool output goes to a file on the runner that is
+# never saved, and only file names with line numbers are printed.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA of the app's repo
+        required: true
+
+permissions: {}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check the SHA
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: Shomer-TCL/notes
+          ref: ${{ inputs.sha }}
+          ssh-key: ${{ secrets.NOTES_READ_KEY }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/
+            /common/
+            /gradle/
+            /notes/
+            /build.gradle
+            /gradle.properties
+            /gradlew
+            /settings.gradle
+      - name: Build the release APK
+        shell: bash
+        run: |
+          test ! -e signing
+          test "$(git rev-parse HEAD)" = "${{ inputs.sha }}"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.1' platform-tools >"$RUNNER_TEMP/sdk.log" 2>&1
+          # Only this disposable checkout: the signing hook needs signing/, which is not checked out.
+          test "$(grep -c 'signing/' gradle/app.gradle)" = 1
+          sed -i '/signing\//d' gradle/app.gradle
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --quiet --console=plain :notes:app:assembleRelease >"$RUNNER_TEMP/build.log" 2>&1; then
+            echo "Build failed. Places named by the build:"
+            grep -oE '[A-Za-z0-9_.-]+\.(java|kt|xml|gradle):[0-9]+' "$RUNNER_TEMP/build.log" | sort -u | head -60 || true
+            exit 1
+          fi
+          shopt -s nullglob
+          apks=(notes/android/app/build/outputs/apk/release/*.apk)
+          [ "${#apks[@]}" -eq 1 ] || { echo "Expected exactly one APK, found ${#apks[@]}" >&2; exit 1; }
+          mkdir "$RUNNER_TEMP/apk"
+          cp "${apks[0]}" "$RUNNER_TEMP/apk/"
+          sha256sum "$RUNNER_TEMP"/apk/*.apk
+      - name: Keep the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/apk/*.apk
+          retention-days: 5
