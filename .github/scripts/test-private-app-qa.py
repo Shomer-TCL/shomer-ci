@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Policy/shape checks only. No private checkout, secret, network or Android."""
+import pathlib
+import re
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WORKFLOW = (ROOT / ".github/workflows/private-app-qa.yml").read_text()
+SCRIPT = (ROOT / ".github/scripts/private-app-qa.sh").read_text()
+EXPECTED = {
+    "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
+    "list": "2f7e0d4e482072284ca9a447fbf75bcf1bace7b8",
+    "notes": "2f902ee6432cce07a2df35bd833b3186205c7ca2",
+    "print": "e8c0a7cffa5af1cc1345c741b9286b95711aaf96",
+    "video": "ed45def14db75cf3bbfcc3ed4a6b2037e8642d32",
+    "weather": "20118ee38c90c8e7f07475a2732a42469a46a2c0",
+}
+
+
+class PrivatePolicyTest(unittest.TestCase):
+    def test_manual_main_and_fixed_matrix(self):
+        self.assertIn("on:\n  workflow_dispatch:\n", WORKFLOW)
+        for event in ("pull_request", "pull_request_target", "push", "workflow_call", "schedule"):
+            self.assertNotRegex(WORKFLOW, rf"(?m)^  {event}:")
+        self.assertIn("environment: private-app-ci", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/main'", WORKFLOW)
+        self.assertEqual(dict(re.findall(r"- app: (\w+)\s+read_key: (\w+)", WORKFLOW)),
+                         {name: name.upper() + "_READ_KEY" for name in EXPECTED})
+        self.assertEqual(dict(re.findall(r"^\s+(\w+)\)\s+wanted=([0-9a-f]{40}) ;;", SCRIPT, re.M)), EXPECTED)
+        self.assertIn("refs/heads/$branch", SCRIPT)
+        self.assertIn('rev-parse FETCH_HEAD)" == "$wanted"', SCRIPT)
+
+    def test_no_private_cache_artifact_or_raw_log(self):
+        self.assertNotIn("upload-artifact", WORKFLOW)
+        self.assertNotIn("download-artifact", WORKFLOW)
+        self.assertNotIn("contents: write", WORKFLOW)
+        self.assertNotIn("pull-requests:", WORKFLOW)
+        self.assertNotIn("id-token:", WORKFLOW)
+        checkout = WORKFLOW.index("DEPLOY_KEY:")
+        for occurrence in re.finditer(r"actions/cache/save@", WORKFLOW):
+            self.assertLess(occurrence.start(), checkout)
+        self.assertNotIn("~/.gradle", WORKFLOW)
+        self.assertNotIn("~/.m2", WORKFLOW)
+        self.assertEqual(WORKFLOW.count("DEPLOY_KEY:"), 1)
+        self.assertIn("env -i", SCRIPT)
+        self.assertIn('> "$sshdir/key"', SCRIPT)
+        self.assertIn("unset DEPLOY_KEY", SCRIPT)
+        self.assertIn("StrictHostKeyChecking=yes", SCRIPT)
+        self.assertIn("HostKeyAlgorithms=ssh-ed25519", SCRIPT)
+        self.assertIn("GIT_LFS_SKIP_SMUDGE=1", SCRIPT)
+        self.assertIn('>"$logs/$step.log" 2>&1', SCRIPT)
+        self.assertIn("rm -rf -- \"$private\"", SCRIPT)
+
+    def test_actual_host_native_coverage_and_shell_syntax(self):
+        self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)
+        self.assertIn('tasks+=(":video:app:assembleDebugAndroidTest")', SCRIPT)
+        self.assertIn("bash .github/scripts/video-e2e.sh", SCRIPT)
+        self.assertIn("python3 .github/scripts/weather-e2e.py", SCRIPT)
+        self.assertIn("python3 .github/tests/smoke.py --group", SCRIPT)
+        self.assertIn("for group in intake opens-first opens-second replacement", SCRIPT)
+        self.assertIn("android.permission.INTERNET", SCRIPT)
+        subprocess.run(["bash", "-n", str(ROOT / ".github/scripts/private-app-qa.sh")], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

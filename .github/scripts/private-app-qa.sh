@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# Trusted public orchestration only. Private source, logs, keys and outputs
+# remain in the single disposable hosted runner. No private job output is
+# passed to other jobs, public caches, summaries, or artifacts.
+set +x
+set -euo pipefail
+umask 077
+
+phase=${1:-}
+app=${2:-}
+case "$app" in
+  books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
+  list)    wanted=2f7e0d4e482072284ca9a447fbf75bcf1bace7b8 ;;
+  notes)   wanted=2f902ee6432cce07a2df35bd833b3186205c7ca2 ;;
+  print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
+  video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
+  weather) wanted=20118ee38c90c8e7f07475a2732a42469a46a2c0 ;;
+  *) echo "Invalid fixed app" >&2; exit 2 ;;
+esac
+branch=shulem-ci-parallel-cache-dec29
+script=$(realpath "$0")
+# Outer phases run under the trusted main-only public workflow. Inner phases
+# receive an allowlisted environment, deliberately without Actions file commands.
+if [[ "$phase" == _build || "$phase" == _native ]]; then
+  private=${RUNNER_TEMP:?}
+else
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Shomer-TCL/shomer-ci &&
+     "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" == refs/heads/main ]]
+  private="${RUNNER_TEMP:?}/private-app-qa"
+fi
+source="$private/source"
+logs="$private/logs"
+
+tools() {
+  local archive="$HOME/.cache/shomer-private-qa/gradle-8.9-bin.zip"
+  local sha=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
+  mkdir -p "$(dirname "$archive")" "$RUNNER_TEMP/public-gradle"
+  if ! printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status; then
+    curl --fail --show-error --silent --location --retry 2 \
+      https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$archive"
+  fi
+  printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status
+  unzip -q "$archive" -d "$RUNNER_TEMP/public-gradle"
+  # Reclaim only stock toolchain directories on this disposable hosted
+  # runner, before any private checkout or key reaches the job.
+  if [[ -n "${AGENT_TOOLSDIRECTORY:-}" ]]; then
+    sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+  fi
+  export JAVA_HOME="$JAVA_HOME_21_X64"
+  export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+  sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+  "$sdk" --install 'platforms;android-35' 'build-tools;35.0.1' platform-tools emulator 'system-images;android-30;default;x86_64'
+  test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
+  test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+  test -d "$ANDROID_HOME/system-images/android-30/default/x86_64"
+  # Preserve the Video fixture's existing ffmpeg generation.
+  if [[ "$app" == video ]] && ! command -v ffmpeg >/dev/null; then
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq --no-install-recommends ffmpeg
+  fi
+}
+
+checkout_private() {
+  [[ -n "${DEPLOY_KEY:-}" && ! -e "$source" ]]
+  # EXIT cleanup must not depend on a function-local variable after unwind.
+  sshdir=$(mktemp -d "$private/deploy.XXXXXX")
+  trap 'rm -rf -- "$sshdir"' EXIT
+  printf '%s\n' "$DEPLOY_KEY" > "$sshdir/key"
+  chmod 600 "$sshdir/key"
+  unset DEPLOY_KEY
+  # Official GitHub Ed25519 host key, not unauthenticated ssh-keyscan output:
+  # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+  printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$sshdir/known_hosts"
+  export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile=$sshdir/known_hosts -o GlobalKnownHostsFile=/dev/null -i $sshdir/key"
+  export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_LFS_SKIP_SMUDGE=1
+  git init -q "$source"
+  git -C "$source" config core.hooksPath /dev/null
+  git -C "$source" remote add origin "git@github.com:Shomer-TCL/$app.git"
+  # Sparse partial clone: signing blobs are never fetched into the checkout.
+  git -C "$source" fetch --no-tags --depth=1 --filter=blob:none origin "refs/heads/$branch"
+  [[ "$(git -C "$source" rev-parse FETCH_HEAD)" == "$wanted" ]]
+  git -C "$source" sparse-checkout init --no-cone
+  case "$app" in
+    notes)
+      git -C "$source" sparse-checkout set --no-cone '/.github/' '/common/' '/gradle/' '/notes/' '/build.gradle' '/gradle.properties' '/gradlew' '/settings.gradle' ;;
+    video)
+      git -C "$source" sparse-checkout set --no-cone '/.github/' '/build.gradle' '/settings.gradle' '/gradle.properties' '/gradlew' '/gradle/' '/video/' ;;
+    *)
+      git -C "$source" sparse-checkout set --no-cone '/*' '!/signing/' '!/signing.gradle' '!/signing.properties' '!/local.properties' ;;
+  esac
+  git -C "$source" checkout --detach "$wanted"
+  [[ "$(git -C "$source" rev-parse HEAD)" == "$wanted" ]]
+  [[ ! -e "$source/signing" && ! -e "$source/signing.gradle" && ! -e "$source/signing.properties" ]]
+  # No credentials in .git configuration, and no remote after sparse checkout.
+  git -C "$source" remote remove origin
+  unset GIT_SSH_COMMAND
+  rm -rf -- "$sshdir"
+  trap - EXIT
+}
+
+# Only a confirmed single Maven Central dependency 429 is retryable. No raw
+# Gradle lines are sent to public output or error annotations.
+private_gradle() {
+  local attempt rc log="$logs/gradle.log"
+  local response="Could not (GET|HEAD) 'https://(repo[.]maven[.]apache[.]org|repo1[.]maven[.]org)/maven2/[^']+'[.] Received status code 429 from server: Too Many Requests"
+  local delays=(60 180 600)
+  for attempt in 0 1 2 3; do
+    if "$PUBLIC_GRADLE" --no-daemon --console=plain "$@" >"$log" 2>&1; then return 0; else rc=$?; fi
+    if [[ "$attempt" == 3 ]] ||
+       ! grep -Fq 'FAILURE: Build failed with an exception.' "$log" ||
+       ! grep -Eq 'Could not resolve all (artifacts|files|dependencies)' "$log" ||
+       ! grep -Eq "$response" "$log" ||
+       grep -E 'Could not (GET|HEAD) ' "$log" | grep -Ev "$response" >/dev/null ||
+       grep -Eiq '(^|[[:space:]])(e:|error:|fatal:)[[:space:]]|Compilation error|There were failing tests|Lint found (fatal )?errors|Build completed with [0-9]+ failures|Multiple build failures|Could not parse (POM|module metadata)|No matching variant|Connection timed out|UnknownHostException|PKIX path building failed|Could not find [^ ]+:[^ ]+:' "$log" ||
+       [[ $(grep -Fc '* What went wrong:' "$log") != 1 ]]; then
+      return "$rc"
+    fi
+    sleep "${delays[attempt]}"
+  done
+}
+
+build_private() {
+  cd "$source"
+  [[ "$(git rev-parse HEAD)" == "$wanted" && ! -e signing ]]
+  # These exact single-occurrence CI overlays are the original private
+  # workflows' test-only changes, never persisted back to the repository.
+  python3 - "$app" <<'PY'
+from pathlib import Path
+import sys
+replacements = {
+    "gradle/app.gradle": 'apply from: rootProject.file("signing/signing.gradle")\n'
+}
+if sys.argv[1] == "weather":
+    replacements["weather/android/app/src/main/AndroidManifest.xml"] = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+for name, needle in replacements.items():
+    p = Path(name)
+    text = p.read_text()
+    assert text.count(needle) == 1
+    p.write_text(text.replace(needle, "", 1))
+PY
+  if [[ "$app" == print ]]; then
+    [[ "$(python3 .github/tests/smoke.py --list-groups)" == '["intake","opens-first","opens-second","replacement"]' ]]
+  elif [[ "$app" == weather ]]; then
+    python3 -m py_compile .github/scripts/weather-e2e.py
+  elif [[ "$app" == video ]]; then
+    mkdir -p video/android/app/src/androidTest/assets
+    ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=blue:s=160x120:r=15' \
+      -t 30 -c:v libx264 -profile:v baseline -pix_fmt yuv420p \
+      -movflags +faststart video/android/app/src/androidTest/assets/shomer-e2e.mp4
+  fi
+  tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")
+  if [[ "$app" == video ]]; then tasks+=(":video:app:assembleDebugAndroidTest"); fi
+  private_gradle "${tasks[@]}"
+}
+
+native_private() {
+  cd "$source"
+  # GitHub-hosted isolated runner only: never pick a physical device.
+  test -c /dev/kvm
+  sudo chown "$(id -u):$(id -g)" /dev/kvm
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n private-qa -k 'system-images;android-30;default;x86_64' -f
+  "$ANDROID_HOME/emulator/emulator" -avd private-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect >"$logs/emulator.log" 2>&1 &
+  emulator_pid=$!
+  trap 'adb emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+  timeout 180 adb wait-for-device
+  local ready=0
+  for attempt in {1..120}; do
+    if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && adb shell pm path android >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    kill -0 "$emulator_pid" || break
+    sleep 2
+  done
+  [[ "$ready" == 1 ]]
+  mapfile -t devices < <(adb devices | awk '$2=="device" {print $1}')
+  [[ ${#devices[@]} == 1 && "${devices[0]}" == emulator-5554 ]]
+  [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 30 ]]
+  for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+    adb shell settings put global "$setting" 0
+  done
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard
+  # Original custom smoke fixtures (Video/Weather configure their own view).
+  case "$app" in
+    books|list|notes|print)
+      adb shell wm size 240x320
+      adb shell wm density 160
+      ;;
+  esac
+  # Synthetic-only checks, no real printer/location/network.
+  adb shell svc wifi disable
+  adb shell svc data disable
+  case "$app" in
+    video)
+      bash .github/scripts/video-e2e.sh
+      ;;
+    weather)
+      python3 .github/scripts/weather-e2e.py
+      ;;
+    *)
+      shopt -s nullglob
+      apks=("$app/android/app/build/outputs/apk/debug/"*.apk)
+      [[ ${#apks[@]} == 1 ]]
+      adb install "${apks[0]}"
+      if [[ "$app" != print ]]; then
+        python3 .github/tests/smoke.py
+      else
+        # Original private CI had four independently seeded device groups.
+        # Run every group on this one fresh emulator, clearing the synthetic
+        # app state before each; no build repetition or transferred APK.
+        local failed=0 group
+        for group in intake opens-first opens-second replacement; do
+          if adb shell am force-stop com.shomer.print &&
+             adb shell pm clear com.shomer.print | grep -Fxq Success &&
+             python3 .github/tests/smoke.py --group "$group"; then
+            printf '%s\n' "$group PASS" >> "$private/native-status"
+          else
+            printf '%s\n' "$group FAIL" >> "$private/native-status"
+            failed=1
+          fi
+        done
+        (( failed == 0 ))
+      fi
+      ;;
+  esac
+}
+
+isolated_phase() {
+  # None of GITHUB_ENV/GITHUB_OUTPUT/GITHUB_PATH/GITHUB_STEP_SUMMARY, tokens,
+  # deployment secrets, runtime artifact credentials or SSH key reaches a
+  # private build/test process. Private Gradle cache is job-local and erased.
+  local step=$1
+  mkdir -p "$private/home" "$private/tmp" "$private/avd" "$logs"
+  env -i \
+    HOME="$private/home" GRADLE_USER_HOME="$private/home/.gradle" TMPDIR="$private/tmp" \
+    ANDROID_USER_HOME="$private/home/.android" ANDROID_AVD_HOME="$private/avd" \
+    ANDROID_HOME="$ANDROID_HOME" ANDROID_SDK_ROOT="$ANDROID_HOME" JAVA_HOME="$JAVA_HOME_21_X64" \
+    PATH="$JAVA_HOME_21_X64/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:/usr/local/bin:/usr/bin:/bin" \
+    ANDROID_SERIAL=emulator-5554 RUNNER_TEMP="$private" CI=true LANG=C.UTF-8 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    PUBLIC_GRADLE="$RUNNER_TEMP/public-gradle/gradle-8.9/bin/gradle" \
+    bash "$script" "_$step" "$app" >"$logs/$step.log" 2>&1
+}
+
+case "$phase" in
+  tools)
+    # Public tools are restored and saved BEFORE the deploy key is read or
+    # any private source exists in this job.
+    if bash "$script" _tools "$app" >"$RUNNER_TEMP/public-tools.log" 2>&1; then
+      echo "Public tools: PASS"
+    else
+      echo "Public tools: FAIL"; exit 1
+    fi
+    ;;
+  _tools) tools ;;
+  checkout)
+    mkdir -p "$logs"
+    if bash "$script" _checkout "$app" >"$logs/checkout.log" 2>&1; then
+      echo "Exact checkout: PASS"
+    else
+      echo "Exact checkout: FAIL"; exit 1
+    fi
+    ;;
+  _checkout) checkout_private ;;
+  build)
+    if isolated_phase build; then
+      echo "Host and debug build: PASS"
+    else
+      echo "Host and debug build: FAIL"; exit 1
+    fi
+    ;;
+  _build) build_private ;;
+  native)
+    ok=0
+    if isolated_phase native; then ok=1; fi
+    if [[ "$app" == print ]]; then
+      # Report only predefined names and validated PASS/FAIL tokens; never
+      # echo raw runner-local logs or arbitrary contents of a status file.
+      passed=0
+      for group in intake opens-first opens-second replacement; do
+        if [[ -f "$private/native-status" ]] && grep -Fxq "$group PASS" "$private/native-status" &&
+           ! grep -Fxq "$group FAIL" "$private/native-status"; then
+          printf 'Native %s: PASS\n' "$group"
+          passed=$((passed+1))
+        else
+          printf 'Native %s: FAIL\n' "$group"
+        fi
+      done
+      printf 'Native groups passed: %d/4\n' "$passed"
+      [[ "$passed" == 4 && "$ok" == 1 ]]
+    elif (( ok == 1 )); then
+      echo "Native groups passed: 1/1"
+    else
+      echo "Native groups passed: 0/1"; exit 1
+    fi
+    ;;
+  _native) native_private ;;
+  cleanup)
+    # Private checkout, build outputs, local Gradle dependencies, synthetic
+    # evidence, raw logs, and any failed-checkout remnants are never retained.
+    if [[ -d "$private" ]]; then rm -rf -- "$private"; fi
+    echo "Private runner-local data discarded"
+    ;;
+  *) echo "Invalid fixed stage" >&2; exit 2 ;;
+esac
