@@ -39,6 +39,18 @@ jobs:
             /gradle.properties
             /gradlew
             /settings.gradle
+      - name: Restore public pinned Android build tools
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-35
+            /usr/local/lib/android/sdk/build-tools/35.0.1
+          key: shomer-public-android35-buildtools35.0.1-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore public verified Gradle distribution
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/shomer-gradle/gradle-8.9-bin.zip
+          key: shomer-public-gradle-8.9-${{ runner.os }}-${{ runner.arch }}-d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
       - name: Build the release APK
         shell: bash
         run: |
@@ -51,7 +63,41 @@ jobs:
           test "$(grep -c 'signing/' gradle/app.gradle)" = 1
           sed -i '/signing\//d' gradle/app.gradle
           chmod +x gradlew
-          if ! ./gradlew --no-daemon --quiet --console=plain :notes:app:assembleRelease >"$RUNNER_TEMP/build.log" 2>&1; then
+          # Arbitrary historical commits may pin a different Gradle; preserve
+          # their own wrapper. The shared cache contains only the public 8.9 ZIP.
+          gradle_cmd=./gradlew
+          if grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip' gradle/wrapper/gradle-wrapper.properties; then
+            zip="$HOME/.cache/shomer-gradle/gradle-8.9-bin.zip"
+            mkdir -p "$(dirname "$zip")" "$RUNNER_TEMP/public-gradle"
+            if ! printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' "$zip" | sha256sum --check --status; then
+              curl --fail --silent --show-error --location --retry 2 https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$zip"
+            fi
+            printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' "$zip" | sha256sum --check --status
+            unzip -q "$zip" -d "$RUNNER_TEMP/public-gradle"
+            gradle_cmd="$RUNNER_TEMP/public-gradle/gradle-8.9/bin/gradle"
+          fi
+          # Strict Maven Central 429 retry; raw private build log stays on the
+          # runner, never echoed, cached, or uploaded. Other failures stop.
+          run_private_gradle() {
+            local attempt result response log="$RUNNER_TEMP/build.log"
+            response="Could not (GET|HEAD) 'https://(repo[.]maven[.]apache[.]org|repo1[.]maven[.]org)/maven2/[^']+'[.] Received status code 429 from server: Too Many Requests"
+            local delays=(60 180 600)
+            for attempt in 0 1 2 3; do
+              if "$gradle_cmd" "$@" >"$log" 2>&1; then return 0; else result=$?; fi
+              if [[ "$attempt" == 3 ]] ||
+                 ! grep -Fq 'FAILURE: Build failed with an exception.' "$log" ||
+                 ! grep -Eq 'Could not resolve all (artifacts|files|dependencies)' "$log" ||
+                 ! grep -Eq "$response" "$log" ||
+                 grep -E 'Could not (GET|HEAD) ' "$log" | grep -Ev "$response" >/dev/null ||
+                 grep -Eiq '(^|[[:space:]])(e:|error:|fatal:)[[:space:]]|Compilation error|There were failing tests|Lint found (fatal )?errors|Build completed with [0-9]+ failures|Multiple build failures|Could not parse (POM|module metadata)|No matching variant|Connection timed out|UnknownHostException|PKIX path building failed|Could not find [^ ]+:[^ ]+:' "$log" ||
+                 [[ $(grep -Fc '* What went wrong:' "$log") != 1 ]]; then
+                return "$result"
+              fi
+              echo "Confirmed Maven Central 429; retrying private build after ${delays[attempt]} seconds."
+              sleep "${delays[attempt]}"
+            done
+          }
+          if ! run_private_gradle --no-daemon --quiet --console=plain :notes:app:assembleRelease; then
             echo "Build failed. Places named by the build:"
             grep -oE '[A-Za-z0-9_.-]+\.(java|kt|xml|gradle):[0-9]+' "$RUNNER_TEMP/build.log" | sort -u | head -60 || true
             exit 1
