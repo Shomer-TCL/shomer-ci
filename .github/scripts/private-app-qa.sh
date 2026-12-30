@@ -14,7 +14,7 @@ case "$app" in
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
-  weather) wanted=f090792fb3efbe90685322123c49a4b2131a18a7 ;;
+  weather) wanted=83451cd792c052d9e3e599dadca41c15f77391f8 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
@@ -277,7 +277,15 @@ case "$phase" in
   _build) build_private ;;
   native)
     ok=0
-    if isolated_phase native; then ok=1; fi
+    native_rc=0
+    if isolated_phase native; then ok=1; else native_rc=$?; fi
+    if [[ "$app" == weather && "$ok" == 0 ]]; then
+      # Only fixed generic stage numbers, not raw private logs or source.
+      case "$native_rc" in
+        4[0-9]|5[0-9]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
+        *) echo "Weather native phase: setup or unexpected failure" ;;
+      esac
+    fi
     if [[ "$app" == print ]]; then
       # Report only predefined names and validated PASS/FAIL tokens; never
       # echo raw runner-local logs or arbitrary contents of a status file.
