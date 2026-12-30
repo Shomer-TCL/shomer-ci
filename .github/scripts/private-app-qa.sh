@@ -14,7 +14,7 @@ case "$app" in
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
-  weather) wanted=2389ca0e1ba20a017542b7c6b8601fdc05c2660f ;;
+  weather) wanted=5cfdc42b97e659c77909ee79ca28a9a3cde9c30f ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
@@ -285,6 +285,13 @@ case "$phase" in
         4[0-9]|5[0-9]|6[0-6]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
         *) echo "Weather native phase: setup or unexpected failure" ;;
       esac
+      # Optional bounded count only, never the private exception or raw output.
+      if [[ -f "$private/weather-native-check-count" ]]; then
+        read -r check_count < "$private/weather-native-check-count" || check_count=""
+        if [[ "$check_count" =~ ^(0|[1-9][0-9]?|[12][0-9]{2}|300)$ ]]; then
+          printf "Weather generic checks passed: %d\n" "$check_count"
+        fi
+      fi
     fi
     if [[ "$app" == print ]]; then
       # Report only predefined names and validated PASS/FAIL tokens; never
