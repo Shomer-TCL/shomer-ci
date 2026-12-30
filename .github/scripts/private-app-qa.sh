@@ -12,7 +12,7 @@ case "$app" in
   books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
-  print)   wanted=ba8f10b72c418efd36cedbfc5b33bb5eee7cc69a ;;
+  print)   wanted=02b5116f190f271f96a2ece3e08f87015fe79ba0 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
@@ -310,7 +310,7 @@ case "$phase" in
       # Fixed bounded fixture stage only; never print private exception or output.
       if [[ -f "$source/.github/tests/print-export-stage" ]]; then
         read -r export_stage < "$source/.github/tests/print-export-stage" || export_stage=""
-        if [[ "$export_stage" =~ ^([1-9]|10|11)$ ]]; then
+        if [[ "$export_stage" =~ ^([1-9]|10|11|2[0-6]|30)$ ]]; then
           printf 'Print export stage: %d\n' "$export_stage"
         fi
       fi

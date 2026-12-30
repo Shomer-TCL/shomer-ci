@@ -9,11 +9,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/private-app-qa.yml").read_text()
 SCRIPT = (ROOT / ".github/scripts/private-app-qa.sh").read_text()
 NOTES = (ROOT / ".github/workflows/notes-private-qa.yml").read_text()
+PRINT = (ROOT / ".github/workflows/print-private-qa.yml").read_text()
 EXPECTED = {
     "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
-    "print": "ba8f10b72c418efd36cedbfc5b33bb5eee7cc69a",
+    "print": "02b5116f190f271f96a2ece3e08f87015fe79ba0",
     "video": "ed45def14db75cf3bbfcc3ed4a6b2037e8642d32",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
@@ -65,6 +66,11 @@ class PrivatePolicyTest(unittest.TestCase):
         for occurrence in re.finditer(r"actions/cache/save@", NOTES):
             self.assertLess(occurrence.start(), checkout)
         self.assertIn("private-app-qa.sh cleanup", NOTES)
+
+    def test_print_single_app_matches_notes_security_boundary(self):
+        self.assertEqual(PRINT, NOTES.replace("Notes", "Print").replace("notes", "print").replace("NOTES_READ_KEY", "PRINT_READ_KEY"))
+        self.assertIn("if [[ \"$app\" == print ]]; then branch=shulem-print-redesign; fi", SCRIPT)
+        self.assertIn("^([1-9]|10|11|2[0-6]|30)$", SCRIPT)
 
     def test_actual_host_native_coverage_and_shell_syntax(self):
         self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)

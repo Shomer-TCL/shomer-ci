@@ -1,0 +1,97 @@
+name: Private Print - local-only CI
+
+# Print-only launch through the owner-approved private-app CI boundary.
+# No private source, logs, APK or screenshots are uploaded or cached. This workflow has
+# no public pull-request, push, reusable workflow or arbitrary input path.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  private-qa:
+    name: Private app / ${{ matrix.app }}
+    if: github.repository == 'Shomer-TCL/shomer-ci' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: private-app-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: print
+            read_key: PRINT_READ_KEY
+    steps:
+      # Only the public orchestration repository is checked out by this
+      # action. The private checkout below uses SSH and suppresses all output.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check private CI policy without accessing private source
+        run: python3 .github/scripts/test-private-app-qa.py
+      - name: Restore checksum-pinned public Gradle archive
+        id: gradle-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/shomer-private-qa/gradle-8.9-bin.zip
+          key: privateqa-public-gradle8.9-${{ runner.os }}-${{ runner.arch }}-d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
+      - name: Restore pinned public Android SDK/image
+        id: sdk-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-35
+            /usr/local/lib/android/sdk/build-tools/35.0.1
+            /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
+          key: privateqa-public-android35-buildtools35.0.1-aosp30-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Install public toolchain
+        env:
+          APP: ${{ matrix.app }}
+        run: bash .github/scripts/private-app-qa.sh tools "$APP"
+      # Save the public-only tool artifacts now, before any private deploy key
+      # or checkout enters this runner. No post-job automatic cache save.
+      - name: Save verified public Gradle archive
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/shomer-private-qa/gradle-8.9-bin.zip
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - name: Save public SDK/image
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-35
+            /usr/local/lib/android/sdk/build-tools/35.0.1
+            /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+      - name: Retrieve fixed exact private source
+        env:
+          APP: ${{ matrix.app }}
+          DEPLOY_KEY: ${{ secrets[matrix.read_key] }}
+        run: bash .github/scripts/private-app-qa.sh checkout "$APP"
+      - name: Run full host suite and build debug fixture locally
+        env:
+          APP: ${{ matrix.app }}
+        run: bash .github/scripts/private-app-qa.sh build "$APP"
+      - name: Run complete Android 11 synthetic native checks locally
+        env:
+          APP: ${{ matrix.app }}
+        run: bash .github/scripts/private-app-qa.sh native "$APP"
+      - name: Discard all private runner-local state
+        if: always()
+        env:
+          APP: ${{ matrix.app }}
+        run: bash .github/scripts/private-app-qa.sh cleanup "$APP"
+
+  full-qa:
+    name: Private Print host and native QA passed
+    if: always() && github.repository == 'Shomer-TCL/shomer-ci' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: private-qa
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test '${{ needs.private-qa.result }}' = success
