@@ -12,7 +12,7 @@ case "$app" in
   books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
-  print)   wanted=447f1b6ecbb3f778e35b7f44429ef4a8be663169 ;;
+  print)   wanted=ba8f10b72c418efd36cedbfc5b33bb5eee7cc69a ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
