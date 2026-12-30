@@ -13,7 +13,7 @@ EXPECTED = {
     "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
-    "print": "e8c0a7cffa5af1cc1345c741b9286b95711aaf96",
+    "print": "8183319bd1578e4a53ae1a90e63480e5d930b910",
     "video": "ed45def14db75cf3bbfcc3ed4a6b2037e8642d32",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }

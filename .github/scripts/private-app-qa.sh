@@ -12,12 +12,13 @@ case "$app" in
   books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
-  print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
+  print)   wanted=8183319bd1578e4a53ae1a90e63480e5d930b910 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
+if [[ "$app" == print ]]; then branch=shulem-print-redesign; fi
 if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi
 if [[ "$app" == list ]]; then branch=shulem-list-native-012; fi
 if [[ "$app" == weather ]]; then branch=shulem-weather-012; fi
