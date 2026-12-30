@@ -14,7 +14,7 @@ case "$app" in
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
-  weather) wanted=83451cd792c052d9e3e599dadca41c15f77391f8 ;;
+  weather) wanted=2389ca0e1ba20a017542b7c6b8601fdc05c2660f ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
@@ -282,7 +282,7 @@ case "$phase" in
     if [[ "$app" == weather && "$ok" == 0 ]]; then
       # Only fixed generic stage numbers, not raw private logs or source.
       case "$native_rc" in
-        4[0-9]|5[0-9]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
+        4[0-9]|5[0-9]|6[0-6]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
         *) echo "Weather native phase: setup or unexpected failure" ;;
       esac
     fi
