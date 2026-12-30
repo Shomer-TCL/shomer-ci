@@ -14,13 +14,13 @@ case "$app" in
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
-  weather) wanted=5cfdc42b97e659c77909ee79ca28a9a3cde9c30f ;;
+  weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
 if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi
 if [[ "$app" == list ]]; then branch=shulem-list-native-012; fi
-if [[ "$app" == weather ]]; then branch=shulem-weather-011; fi
+if [[ "$app" == weather ]]; then branch=shulem-weather-012; fi
 script=$(realpath "$0")
 # Outer phases run under the trusted main-only public workflow. Inner phases
 # receive an allowlisted environment, deliberately without Actions file commands.
@@ -282,7 +282,7 @@ case "$phase" in
     if [[ "$app" == weather && "$ok" == 0 ]]; then
       # Only fixed generic stage numbers, not raw private logs or source.
       case "$native_rc" in
-        4[0-9]|5[0-9]|6[0-6]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
+        4[0-9]|5[0-9]|6[0-7]) printf "Weather native phase: %d FAIL\n" "$native_rc" ;;
         *) echo "Weather native phase: setup or unexpected failure" ;;
       esac
       # Optional bounded count only, never the private exception or raw output.
