@@ -8,10 +8,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/private-app-qa.yml").read_text()
 SCRIPT = (ROOT / ".github/scripts/private-app-qa.sh").read_text()
+NOTES = (ROOT / ".github/workflows/notes-private-qa.yml").read_text()
 EXPECTED = {
     "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
     "list": "2f7e0d4e482072284ca9a447fbf75bcf1bace7b8",
-    "notes": "2f902ee6432cce07a2df35bd833b3186205c7ca2",
+    "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "e8c0a7cffa5af1cc1345c741b9286b95711aaf96",
     "video": "ed45def14db75cf3bbfcc3ed4a6b2037e8642d32",
     "weather": "20118ee38c90c8e7f07475a2732a42469a46a2c0",
@@ -51,6 +52,19 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertIn("GIT_LFS_SKIP_SMUDGE=1", SCRIPT)
         self.assertIn('>"$logs/$step.log" 2>&1', SCRIPT)
         self.assertIn("rm -rf -- \"$private\"", SCRIPT)
+
+    def test_notes_single_app_is_fixed_and_local_only(self):
+        self.assertIn("on:\n  workflow_dispatch:\n", NOTES)
+        self.assertIn("github.ref == 'refs/heads/main'", NOTES)
+        self.assertIn("environment: private-app-ci", NOTES)
+        self.assertEqual(dict(re.findall(r"- app: (\w+)\s+read_key: (\w+)", NOTES)), {"notes": "NOTES_READ_KEY"})
+        for bad in ("upload-artifact", "download-artifact", "contents: write", "id-token:", "pull_request:", "workflow_call:"):
+            self.assertNotIn(bad, NOTES)
+        self.assertIn('if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi', SCRIPT)
+        checkout = NOTES.index("DEPLOY_KEY:")
+        for occurrence in re.finditer(r"actions/cache/save@", NOTES):
+            self.assertLess(occurrence.start(), checkout)
+        self.assertIn("private-app-qa.sh cleanup", NOTES)
 
     def test_actual_host_native_coverage_and_shell_syntax(self):
         self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)

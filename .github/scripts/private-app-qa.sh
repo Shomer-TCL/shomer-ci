@@ -11,13 +11,14 @@ app=${2:-}
 case "$app" in
   books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
   list)    wanted=2f7e0d4e482072284ca9a447fbf75bcf1bace7b8 ;;
-  notes)   wanted=2f902ee6432cce07a2df35bd833b3186205c7ca2 ;;
+  notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=e8c0a7cffa5af1cc1345c741b9286b95711aaf96 ;;
   video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
   weather) wanted=20118ee38c90c8e7f07475a2732a42469a46a2c0 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
+if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi
 script=$(realpath "$0")
 # Outer phases run under the trusted main-only public workflow. Inner phases
 # receive an allowlisted environment, deliberately without Actions file commands.
