@@ -13,13 +13,13 @@ case "$app" in
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
-  video)   wanted=557736c95c93602f0634a66a0cde86124117dbbc ;;
+  video)   wanted=4b1b2101531701ff2c49e0a1ca8a887a9c275644 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
 if [[ "$app" == print ]]; then branch=shulem-print-redesign; fi
-if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi
+if [[ "$app" == video ]]; then branch=shulem/video-player-0.1.2; fi
 if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi
 if [[ "$app" == list ]]; then branch=shulem-list-native-012; fi
 if [[ "$app" == weather ]]; then branch=shulem-weather-012; fi
@@ -48,13 +48,25 @@ tools() {
   unzip -q "$archive" -d "$RUNNER_TEMP/public-gradle"
   # Reclaim only stock toolchain directories on this disposable hosted
   # runner, before any private checkout or key reaches the job.
-  if [[ -n "${AGENT_TOOLSDIRECTORY:-}" ]]; then
+  local available_kb
+  available_kb=$(df -Pk "$ANDROID_HOME" | awk 'NR==2{print $4}')
+  if [[ -n "${AGENT_TOOLSDIRECTORY:-}" ]] && { [[ "$app" != video ]] || (( available_kb < 8*1024*1024 )); }; then
     sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
   fi
   export JAVA_HOME="$JAVA_HOME_21_X64"
   export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
   sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-  "$sdk" --install 'platforms;android-35' 'build-tools;35.0.1' platform-tools emulator 'system-images;android-30;default;x86_64'
+  if [[ "$app" == video ]]; then
+    local packages=()
+    [[ -f "$ANDROID_HOME/platforms/android-35/android.jar" ]] || packages+=('platforms;android-35')
+    [[ -x "$ANDROID_HOME/build-tools/35.0.1/apksigner" ]] || packages+=('build-tools;35.0.1')
+    [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || packages+=(platform-tools)
+    [[ -x "$ANDROID_HOME/emulator/emulator" ]] || packages+=(emulator)
+    [[ -f "$ANDROID_HOME/system-images/android-30/default/x86_64/system.img" ]] || packages+=('system-images;android-30;default;x86_64')
+    if (( ${#packages[@]} )); then "$sdk" --install "${packages[@]}"; fi
+  else
+    "$sdk" --install 'platforms;android-35' 'build-tools;35.0.1' platform-tools emulator 'system-images;android-30;default;x86_64'
+  fi
   test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
   test -f "$ANDROID_HOME/platforms/android-35/android.jar"
   test -d "$ANDROID_HOME/system-images/android-30/default/x86_64"
@@ -150,11 +162,11 @@ PY
   elif [[ "$app" == video ]]; then
     mkdir -p video/android/app/src/androidTest/assets
     ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=blue:s=160x120:r=15' \
-      -t 30 -c:v libx264 -profile:v baseline -pix_fmt yuv420p \
+      -t 75 -c:v libx264 -profile:v baseline -pix_fmt yuv420p \
       -movflags +faststart video/android/app/src/androidTest/assets/shomer-e2e.mp4
   fi
   tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")
-  if [[ "$app" == video ]]; then tasks+=(":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease"); fi
+  if [[ "$app" == video ]]; then tasks=(":video:core:selfTest" ":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease"); fi
   private_gradle "${tasks[@]}"
   if [[ "$app" == video ]]; then
     release="$source/video/android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -365,8 +377,8 @@ case "$phase" in
         # Fixed stage IDs and boolean outcomes only. Never print raw
         # instrumentation, emulator, APK paths or private logs.
         if [[ -f "$logs/native.log" ]]; then
-          stage=$(tr -d '\r' < "$logs/native.log" | grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2]|2[1-9]|3[0-9])$' | tail -1 | cut -d' ' -f2 || true)
-          if [[ "$stage" =~ ^([1-9]|1[0-2]|2[1-9]|3[0-9])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
+          stage=$(tr -d '\r' < "$logs/native.log" | grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2]|2[1-9]|3[0-9]|7[0-8])$' | tail -1 | cut -d' ' -f2 || true)
+          if [[ "$stage" =~ ^([1-9]|1[0-2]|2[1-9]|3[0-9]|7[0-8])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
           runner_stage=$(grep -Eo '^VIDEO_RUNNER_STAGE: (4[0-9]|5[0-9]|6[0-4])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
           if [[ "$runner_stage" =~ ^(4[0-9]|5[0-9]|6[0-4])$ ]]; then printf 'Video runner stage: %s FAIL\n' "$runner_stage"; else echo 'Video runner stage: unavailable'; fi
           if grep -Fq 'VIDEO_E2E_PASS:' "$logs/native.log"; then echo 'Video fixture success marker: yes'; else echo 'Video fixture success marker: no'; fi

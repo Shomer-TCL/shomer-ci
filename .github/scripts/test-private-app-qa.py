@@ -16,7 +16,7 @@ EXPECTED = {
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
-    "video": "557736c95c93602f0634a66a0cde86124117dbbc",
+    "video": "4b1b2101531701ff2c49e0a1ca8a887a9c275644",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
 
@@ -85,7 +85,7 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertIn("grep -Eiq", diagnostic.group(0))
         self.assertNotRegex(diagnostic.group(0), r"\b(cat|tail|head|sed|tee)\b")
         self.assertNotRegex(diagnostic.group(0), r"echo[^\n]*\$")
-        self.assertIn('if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi', SCRIPT)
+        self.assertIn('if [[ "$app" == video ]]; then branch=shulem/video-player-0.1.2; fi', SCRIPT)
         self.assertIn("Exact release-tested unsigned payload SHA256", SCRIPT)
         self.assertIn("Exact release-tested manifest SHA256", SCRIPT)
         self.assertIn("assert actual==open(sys.argv[2]).read().strip()", SCRIPT)
@@ -99,7 +99,7 @@ class PrivatePolicyTest(unittest.TestCase):
 
     def test_actual_host_native_coverage_and_shell_syntax(self):
         self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)
-        self.assertIn('tasks+=(":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease")', SCRIPT)
+        self.assertIn('tasks=(":video:core:selfTest" ":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease")', SCRIPT)
         self.assertIn("bash .github/scripts/video-e2e.sh", SCRIPT)
         self.assertIn("python3 .github/scripts/weather-e2e.py", SCRIPT)
         self.assertIn("python3 .github/tests/smoke.py --group", SCRIPT)
