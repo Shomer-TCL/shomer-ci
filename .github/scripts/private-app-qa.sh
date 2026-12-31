@@ -13,7 +13,7 @@ case "$app" in
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
-  video)   wanted=9fa309ebf37c0ff1299ec8fdba3996884331e1ae ;;
+  video)   wanted=0c93f808abe6f3ab3558f87e36b8c14c2b5a0494 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
@@ -186,17 +186,27 @@ PY_DIGEST
   fi
 }
 
+video_phase() {
+  if [[ "$app" == video ]]; then printf 'VIDEO_RUNNER_STAGE: %d\n' "$1"; fi
+}
+
 native_private() {
+  video_phase 40
   cd "$source"
   # GitHub-hosted isolated runner only: never pick a physical device.
   test -c /dev/kvm
+  video_phase 41
   sudo chown "$(id -u):$(id -g)" /dev/kvm
   mkdir -p "$ANDROID_AVD_HOME"
+  video_phase 42
   echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n private-qa -k 'system-images;android-30;default;x86_64' -f
+  video_phase 43
   "$ANDROID_HOME/emulator/emulator" -avd private-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect >"$logs/emulator.log" 2>&1 &
   emulator_pid=$!
   trap 'adb emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+  video_phase 44
   timeout 180 adb wait-for-device
+  video_phase 45
   local ready=0
   for attempt in {1..120}; do
     if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && adb shell pm path android >/dev/null 2>&1; then
@@ -207,9 +217,11 @@ native_private() {
     sleep 2
   done
   [[ "$ready" == 1 ]]
+  video_phase 46
   mapfile -t devices < <(adb devices | awk '$2=="device" {print $1}')
   [[ ${#devices[@]} == 1 && "${devices[0]}" == emulator-5554 ]]
   [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 30 ]]
+  video_phase 47
   for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
     adb shell settings put global "$setting" 0
   done
@@ -223,12 +235,16 @@ native_private() {
       ;;
   esac
   # Synthetic-only checks, no real printer/location/network.
+  video_phase 48
   adb shell svc wifi disable
   adb shell svc data disable
   case "$app" in
     video)
+      video_phase 49
       VIDEO_RELEASE_TEST_APK="$private/video-release-test.apk" bash .github/scripts/video-e2e.sh
+      video_phase 63
       sha256sum -c "$private/video-before.sha256"
+      video_phase 64
       ;;
     weather)
       python3 .github/scripts/weather-e2e.py
@@ -331,8 +347,20 @@ case "$phase" in
         printf 'Exact release-tested unsigned payload SHA256: %s\n' "$proof"
       else
         # Bounded stage only, never the private exception or screenshot.
-        stage=$(grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2]|2[1-9]|3[0-9])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
-        if [[ "$stage" =~ ^([1-9]|1[0-2]|2[1-9]|3[0-9])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
+        # Fixed stage IDs and boolean outcomes only. Never print raw
+        # instrumentation, emulator, APK paths or private logs.
+        if [[ -f "$logs/native.log" ]]; then
+          stage=$(tr -d '\r' < "$logs/native.log" | grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2]|2[1-9]|3[0-9])$' | tail -1 | cut -d' ' -f2 || true)
+          if [[ "$stage" =~ ^([1-9]|1[0-2]|2[1-9]|3[0-9])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
+          runner_stage=$(grep -Eo '^VIDEO_RUNNER_STAGE: (4[0-9]|5[0-9]|6[0-4])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
+          if [[ "$runner_stage" =~ ^(4[0-9]|5[0-9]|6[0-4])$ ]]; then printf 'Video runner stage: %s FAIL\n' "$runner_stage"; else echo 'Video runner stage: unavailable'; fi
+          if grep -Fq 'VIDEO_E2E_PASS:' "$logs/native.log"; then echo 'Video fixture success marker: yes'; else echo 'Video fixture success marker: no'; fi
+          if grep -Fq 'VIDEO_E2E_FAIL:' "$logs/native.log"; then echo 'Video fixture failure marker: yes'; else echo 'Video fixture failure marker: no'; fi
+          if grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$logs/native.log"; then echo 'Video instrumentation success result: yes'; else echo 'Video instrumentation success result: no'; fi
+          if grep -Eiq 'INSTRUMENTATION_FAILED|Process crashed|shortMsg=Process crashed|Unable to find instrumentation info' "$logs/native.log"; then echo 'Video instrumentation bootstrap or process crash: yes'; else echo 'Video instrumentation bootstrap or process crash: no'; fi
+        else
+          echo 'Video runner stage: no native log'
+        fi
       fi
     fi
     if [[ "$app" == print ]]; then

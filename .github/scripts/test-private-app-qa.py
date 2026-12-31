@@ -16,7 +16,7 @@ EXPECTED = {
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
-    "video": "9fa309ebf37c0ff1299ec8fdba3996884331e1ae",
+    "video": "0c93f808abe6f3ab3558f87e36b8c14c2b5a0494",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
 
@@ -90,6 +90,10 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertIn('sha256sum -c "$private/video-before.sha256"', SCRIPT)
         self.assertIn("^[0-9a-f]{64}$", SCRIPT)
         self.assertNotIn("upload-artifact", VIDEO)
+        self.assertIn("^(4[0-9]|5[0-9]|6[0-4])$", SCRIPT)
+        self.assertIn("Video fixture success marker: yes", SCRIPT)
+        self.assertIn("Video instrumentation success result: yes", SCRIPT)
+        self.assertIn("Video instrumentation bootstrap or process crash: yes", SCRIPT)
 
     def test_actual_host_native_coverage_and_shell_syntax(self):
         self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)
