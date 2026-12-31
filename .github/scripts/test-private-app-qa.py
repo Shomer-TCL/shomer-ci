@@ -16,7 +16,7 @@ EXPECTED = {
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
-    "video": "08d9d2a58448e7fcdcba4eac98757cd4ab6e2eb9",
+    "video": "683065b9242bfd391c1f5b6d9ecd40932513e0b1",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
 
