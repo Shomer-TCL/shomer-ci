@@ -74,7 +74,17 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertIn("^([1-9]|10|11|2[0-9]|30)$", SCRIPT)
 
     def test_video_single_app_release_proof(self):
-        self.assertEqual(VIDEO, NOTES.replace("Notes","Video").replace("notes","video").replace("NOTES_READ_KEY","VIDEO_READ_KEY"))
+        expected = NOTES.replace("Notes","Video").replace("notes","video").replace("NOTES_READ_KEY","VIDEO_READ_KEY")
+        expected = re.sub(r"(?ms)^      - name: Restore pinned public Android SDK/image\n.*?(?=^      - name: Install public toolchain\n)", "", expected)
+        expected = re.sub(r"(?ms)^      - name: Save public SDK/image\n.*?(?=^      - name: Retrieve fixed exact private source\n)", "", expected)
+        diagnostic = re.search(r"(?ms)^      - name: Report bounded Video build failure categories\n.*?(?=^      - name: Run complete Android 11 synthetic native checks locally\n)", VIDEO)
+        self.assertIsNotNone(diagnostic)
+        self.assertEqual(VIDEO.replace(diagnostic.group(0), ""), expected)
+        self.assertNotIn("sdk-cache", VIDEO)
+        self.assertIn("if: failure()", diagnostic.group(0))
+        self.assertIn("grep -Eiq", diagnostic.group(0))
+        self.assertNotRegex(diagnostic.group(0), r"\b(cat|tail|head|sed|tee)\b")
+        self.assertNotRegex(diagnostic.group(0), r"echo[^\n]*\$")
         self.assertIn('if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi', SCRIPT)
         self.assertIn("Exact release-tested unsigned payload SHA256", SCRIPT)
         self.assertIn('sha256sum -c "$private/video-before.sha256"', SCRIPT)

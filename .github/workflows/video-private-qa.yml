@@ -37,15 +37,6 @@ jobs:
         with:
           path: ~/.cache/shomer-private-qa/gradle-8.9-bin.zip
           key: privateqa-public-gradle8.9-${{ runner.os }}-${{ runner.arch }}-d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
-      - name: Restore pinned public Android SDK/image
-        id: sdk-cache
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-35
-            /usr/local/lib/android/sdk/build-tools/35.0.1
-            /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
-          key: privateqa-public-android35-buildtools35.0.1-aosp30-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install public toolchain
         env:
           APP: ${{ matrix.app }}
@@ -59,16 +50,6 @@ jobs:
         with:
           path: ~/.cache/shomer-private-qa/gradle-8.9-bin.zip
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-      - name: Save public SDK/image
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-35
-            /usr/local/lib/android/sdk/build-tools/35.0.1
-            /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
-          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
       - name: Retrieve fixed exact private source
         env:
           APP: ${{ matrix.app }}
@@ -78,6 +59,24 @@ jobs:
         env:
           APP: ${{ matrix.app }}
         run: bash .github/scripts/private-app-qa.sh build "$APP"
+      - name: Report bounded Video build failure categories
+        if: failure()
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/private-app-qa/logs/gradle.log"
+          if [[ ! -f "$log" ]]; then
+            echo "Video build category: no Gradle log"
+            exit 0
+          fi
+          # Only fixed literals; never disclose matching lines or private values.
+          found=0
+          if grep -Eiq 'Received status code 429|Too Many Requests' "$log"; then echo "Video build category: dependency rate limit"; found=1; fi
+          if grep -Eiq 'Connection timed out|Read timed out|UnknownHostException|PKIX path building failed|Connection reset' "$log"; then echo "Video build category: dependency/network"; found=1; fi
+          if grep -Eiq 'Could not resolve all|Could not find .*:[^ ]+:' "$log"; then echo "Video build category: dependency resolution"; found=1; fi
+          if grep -Eiq 'No space left on device|Disk quota exceeded' "$log"; then echo "Video build category: local disk"; found=1; fi
+          if grep -Eiq 'Compilation error|there were failing tests|Lint found (fatal )?errors|(^|[[:space:]])(error:|e:)[[:space:]]' "$log"; then echo "Video build category: compile/test"; found=1; fi
+          if grep -Eiq 'SDK location not found|Failed to find Build Tools|Failed to find target|Installed Build Tools revision .* corrupted' "$log"; then echo "Video build category: SDK"; found=1; fi
+          if [[ "$found" == 0 ]]; then echo "Video build category: unclassified"; fi
       - name: Run complete Android 11 synthetic native checks locally
         env:
           APP: ${{ matrix.app }}
