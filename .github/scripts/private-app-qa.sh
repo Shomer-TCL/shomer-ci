@@ -9,7 +9,7 @@ umask 077
 phase=${1:-}
 app=${2:-}
 case "$app" in
-  books)   wanted=9c26d2dd17208df20b6b1e405b88ae65f7f59d66 ;;
+  books)   wanted=50ae1ee4e9bd3e131360ac9182c2f191aa149df6 ;;
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
@@ -18,6 +18,7 @@ case "$app" in
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
+if [[ "$app" == books ]]; then branch=shulem-books-012-redesign; fi
 if [[ "$app" == print ]]; then branch=shulem-print-redesign; fi
 if [[ "$app" == video ]]; then branch=shulem/video-player-0.1.2; fi
 if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi

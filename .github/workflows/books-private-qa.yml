@@ -1,0 +1,40 @@
+name: Private Books - fast local-only QA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  books:
+    if: github.repository == 'Shomer-TCL/shomer-ci' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: private-app-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check policy
+        run: python3 .github/scripts/test-private-app-qa.py
+      - name: Restore checksum-pinned public archives
+        id: public
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/shomer-books-public
+          key: books-public-bt37-platform30r3-ecj342-v1
+      - name: Install verified public tools
+        run: bash .github/scripts/books-private-qa.sh tools
+      - name: Save public archives before private checkout
+        if: steps.public.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.cache/shomer-books-public
+          key: books-public-bt37-platform30r3-ecj342-v1
+      - name: Retrieve pinned exact private Books checkout
+        env:
+          DEPLOY_KEY: ${{ secrets.BOOKS_READ_KEY }}
+        run: bash .github/scripts/private-app-qa.sh checkout books
+      - name: Test exact release payload using synthetic offline fixtures
+        run: bash .github/scripts/books-private-qa.sh run
+      - name: Discard every private runner file
+        if: always()
+        run: bash .github/scripts/private-app-qa.sh cleanup books

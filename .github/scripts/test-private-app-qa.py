@@ -12,7 +12,7 @@ NOTES = (ROOT / ".github/workflows/notes-private-qa.yml").read_text()
 PRINT = (ROOT / ".github/workflows/print-private-qa.yml").read_text()
 VIDEO = (ROOT / ".github/workflows/video-private-qa.yml").read_text()
 EXPECTED = {
-    "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
+    "books": "50ae1ee4e9bd3e131360ac9182c2f191aa149df6",
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
