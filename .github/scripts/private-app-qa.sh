@@ -13,7 +13,7 @@ case "$app" in
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
-  video)   wanted=0c93f808abe6f3ab3558f87e36b8c14c2b5a0494 ;;
+  video)   wanted=557736c95c93602f0634a66a0cde86124117dbbc ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
@@ -168,7 +168,7 @@ PY
     "$b/apksigner" sign --ks "$ANDROID_USER_HOME/debug.keystore" --ks-key-alias androiddebugkey \
       --ks-pass pass:android --key-pass pass:android --out "$private/video-release-test.apk" "$private/video-release-aligned.apk"
     "$b/apksigner" verify "$private/video-release-test.apk"
-    python3 - "$release" "$private/video-release-test.apk" "$private/video-payload-sha" <<'PY_DIGEST'
+    python3 - "$release" "$private/video-release-test.apk" "$private/video-payload-sha" "$private/video-manifest-sha" <<'PY_DIGEST'
 import hashlib, zipfile, re, sys
 def identity(apk):
     h=hashlib.sha256()
@@ -180,7 +180,13 @@ def identity(apk):
     return h.hexdigest()
 a,b=map(identity,sys.argv[1:3])
 assert a==b
+def manifest(apk):
+    with zipfile.ZipFile(apk) as z:
+        return hashlib.sha256(z.read("AndroidManifest.xml")).hexdigest()
+ma,mb=map(manifest,sys.argv[1:3])
+assert ma==mb
 open(sys.argv[3],'w').write(a+'\n')
+open(sys.argv[4],'w').write(ma+'\n')
 PY_DIGEST
     sha256sum "$private/video-release-test.apk" > "$private/video-before.sha256"
   fi
@@ -244,6 +250,12 @@ native_private() {
       VIDEO_RELEASE_TEST_APK="$private/video-release-test.apk" bash .github/scripts/video-e2e.sh
       video_phase 63
       sha256sum -c "$private/video-before.sha256"
+      python3 - "$private/video-release-test.apk" "$private/video-manifest-sha" <<'PY_TESTED_MANIFEST'
+import hashlib, zipfile, sys
+with zipfile.ZipFile(sys.argv[1]) as z:
+    actual=hashlib.sha256(z.read("AndroidManifest.xml")).hexdigest()
+assert actual==open(sys.argv[2]).read().strip()
+PY_TESTED_MANIFEST
       video_phase 64
       ;;
     weather)
@@ -345,6 +357,9 @@ case "$phase" in
         read -r proof < "$private/video-payload-sha"
         [[ "$proof" =~ ^[0-9a-f]{64}$ ]]
         printf 'Exact release-tested unsigned payload SHA256: %s\n' "$proof"
+        read -r manifest_proof < "$private/video-manifest-sha"
+        [[ "$manifest_proof" =~ ^[0-9a-f]{64}$ ]]
+        printf 'Exact release-tested manifest SHA256: %s\n' "$manifest_proof"
       else
         # Bounded stage only, never the private exception or screenshot.
         # Fixed stage IDs and boolean outcomes only. Never print raw

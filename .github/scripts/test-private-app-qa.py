@@ -16,7 +16,7 @@ EXPECTED = {
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
-    "video": "0c93f808abe6f3ab3558f87e36b8c14c2b5a0494",
+    "video": "557736c95c93602f0634a66a0cde86124117dbbc",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
 
@@ -87,6 +87,8 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertNotRegex(diagnostic.group(0), r"echo[^\n]*\$")
         self.assertIn('if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi', SCRIPT)
         self.assertIn("Exact release-tested unsigned payload SHA256", SCRIPT)
+        self.assertIn("Exact release-tested manifest SHA256", SCRIPT)
+        self.assertIn("assert actual==open(sys.argv[2]).read().strip()", SCRIPT)
         self.assertIn('sha256sum -c "$private/video-before.sha256"', SCRIPT)
         self.assertIn("^[0-9a-f]{64}$", SCRIPT)
         self.assertNotIn("upload-artifact", VIDEO)
