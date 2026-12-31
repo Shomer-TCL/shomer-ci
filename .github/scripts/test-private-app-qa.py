@@ -10,12 +10,13 @@ WORKFLOW = (ROOT / ".github/workflows/private-app-qa.yml").read_text()
 SCRIPT = (ROOT / ".github/scripts/private-app-qa.sh").read_text()
 NOTES = (ROOT / ".github/workflows/notes-private-qa.yml").read_text()
 PRINT = (ROOT / ".github/workflows/print-private-qa.yml").read_text()
+VIDEO = (ROOT / ".github/workflows/video-private-qa.yml").read_text()
 EXPECTED = {
     "books": "9c26d2dd17208df20b6b1e405b88ae65f7f59d66",
     "list": "493da67d16c1222a6a1b6be40857020328f6558d",
     "notes": "0357e61113d41290ef28a5e20fd34ca22517de0b",
     "print": "a27a2266436baffaadb35e51c2e5258a515ab280",
-    "video": "ed45def14db75cf3bbfcc3ed4a6b2037e8642d32",
+    "video": "4c07a5761964e18242b27792da73c1b1f05f7928",
     "weather": "5ed04746f7022ea9ec1788f56d12c8851ae9eb97",
 }
 
@@ -72,9 +73,17 @@ class PrivatePolicyTest(unittest.TestCase):
         self.assertIn("if [[ \"$app\" == print ]]; then branch=shulem-print-redesign; fi", SCRIPT)
         self.assertIn("^([1-9]|10|11|2[0-9]|30)$", SCRIPT)
 
+    def test_video_single_app_release_proof(self):
+        self.assertEqual(VIDEO, NOTES.replace("Notes","Video").replace("notes","video").replace("NOTES_READ_KEY","VIDEO_READ_KEY"))
+        self.assertIn('if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi', SCRIPT)
+        self.assertIn("Exact release-tested unsigned payload SHA256", SCRIPT)
+        self.assertIn('sha256sum -c "$private/video-before.sha256"', SCRIPT)
+        self.assertIn("^[0-9a-f]{64}$", SCRIPT)
+        self.assertNotIn("upload-artifact", VIDEO)
+
     def test_actual_host_native_coverage_and_shell_syntax(self):
         self.assertIn('tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")', SCRIPT)
-        self.assertIn('tasks+=(":video:app:assembleDebugAndroidTest")', SCRIPT)
+        self.assertIn('tasks+=(":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease")', SCRIPT)
         self.assertIn("bash .github/scripts/video-e2e.sh", SCRIPT)
         self.assertIn("python3 .github/scripts/weather-e2e.py", SCRIPT)
         self.assertIn("python3 .github/tests/smoke.py --group", SCRIPT)

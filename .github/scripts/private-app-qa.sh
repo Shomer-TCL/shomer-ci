@@ -13,12 +13,13 @@ case "$app" in
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
-  video)   wanted=ed45def14db75cf3bbfcc3ed4a6b2037e8642d32 ;;
+  video)   wanted=4c07a5761964e18242b27792da73c1b1f05f7928 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
 branch=shulem-ci-parallel-cache-dec29
 if [[ "$app" == print ]]; then branch=shulem-print-redesign; fi
+if [[ "$app" == video ]]; then branch=shulem/video-native-0.1.1; fi
 if [[ "$app" == notes ]]; then branch=shulem-notes-viewer-editor-dec30; fi
 if [[ "$app" == list ]]; then branch=shulem-list-native-012; fi
 if [[ "$app" == weather ]]; then branch=shulem-weather-012; fi
@@ -153,8 +154,36 @@ PY
       -movflags +faststart video/android/app/src/androidTest/assets/shomer-e2e.mp4
   fi
   tasks=(":$app:core:selfTest" ":$app:app:assembleDebug")
-  if [[ "$app" == video ]]; then tasks+=(":video:app:assembleDebugAndroidTest"); fi
+  if [[ "$app" == video ]]; then tasks+=(":video:app:assembleDebugAndroidTest" ":video:app:assembleRelease"); fi
   private_gradle "${tasks[@]}"
+  if [[ "$app" == video ]]; then
+    release="$source/video/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+    # Android Gradle names the module output video-app or app depending on project setup.
+    mapfile -t release_files < <(find "$source/video/android/app/build/outputs/apk/release" -maxdepth 1 -type f -name '*-unsigned.apk')
+    [[ ${#release_files[@]} == 1 ]]
+    release="${release_files[0]}"
+    b="$ANDROID_HOME/build-tools/35.0.1"
+    "$b/zipalign" -f 4 "$release" "$private/video-release-aligned.apk"
+    test -f "$ANDROID_USER_HOME/debug.keystore"
+    "$b/apksigner" sign --ks "$ANDROID_USER_HOME/debug.keystore" --ks-key-alias androiddebugkey \
+      --ks-pass pass:android --key-pass pass:android --out "$private/video-release-test.apk" "$private/video-release-aligned.apk"
+    "$b/apksigner" verify "$private/video-release-test.apk"
+    python3 - "$release" "$private/video-release-test.apk" "$private/video-payload-sha" <<'PY_DIGEST'
+import hashlib, zipfile, re, sys
+def identity(apk):
+    h=hashlib.sha256()
+    with zipfile.ZipFile(apk) as z:
+        names=sorted(i.filename for i in z.infolist() if not i.is_dir() and not re.fullmatch(r'META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))',i.filename,re.I))
+        assert len(names)==len(set(names))
+        for n in names:
+            h.update(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest())
+    return h.hexdigest()
+a,b=map(identity,sys.argv[1:3])
+assert a==b
+open(sys.argv[3],'w').write(a+'\n')
+PY_DIGEST
+    sha256sum "$private/video-release-test.apk" > "$private/video-before.sha256"
+  fi
 }
 
 native_private() {
@@ -198,7 +227,8 @@ native_private() {
   adb shell svc data disable
   case "$app" in
     video)
-      bash .github/scripts/video-e2e.sh
+      VIDEO_RELEASE_TEST_APK="$private/video-release-test.apk" bash .github/scripts/video-e2e.sh
+      sha256sum -c "$private/video-before.sha256"
       ;;
     weather)
       python3 .github/scripts/weather-e2e.py
@@ -292,6 +322,17 @@ case "$phase" in
         if [[ "$check_count" =~ ^(0|[1-9][0-9]?|[12][0-9]{2}|300)$ ]]; then
           printf "Weather generic checks passed: %d\n" "$check_count"
         fi
+      fi
+    fi
+    if [[ "$app" == video ]]; then
+      if [[ "$ok" == 1 ]]; then
+        read -r proof < "$private/video-payload-sha"
+        [[ "$proof" =~ ^[0-9a-f]{64}$ ]]
+        printf 'Exact release-tested unsigned payload SHA256: %s\n' "$proof"
+      else
+        # Bounded stage only, never the private exception or screenshot.
+        stage=$(grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
+        if [[ "$stage" =~ ^([1-9]|1[0-2])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
       fi
     fi
     if [[ "$app" == print ]]; then
