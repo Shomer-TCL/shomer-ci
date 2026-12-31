@@ -13,7 +13,7 @@ case "$app" in
   list)    wanted=493da67d16c1222a6a1b6be40857020328f6558d ;;
   notes)   wanted=0357e61113d41290ef28a5e20fd34ca22517de0b ;;
   print)   wanted=a27a2266436baffaadb35e51c2e5258a515ab280 ;;
-  video)   wanted=4c07a5761964e18242b27792da73c1b1f05f7928 ;;
+  video)   wanted=08d9d2a58448e7fcdcba4eac98757cd4ab6e2eb9 ;;
   weather) wanted=5ed04746f7022ea9ec1788f56d12c8851ae9eb97 ;;
   *) echo "Invalid fixed app" >&2; exit 2 ;;
 esac
@@ -331,8 +331,8 @@ case "$phase" in
         printf 'Exact release-tested unsigned payload SHA256: %s\n' "$proof"
       else
         # Bounded stage only, never the private exception or screenshot.
-        stage=$(grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
-        if [[ "$stage" =~ ^([1-9]|1[0-2])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
+        stage=$(grep -Eo 'VIDEO_E2E_STAGE: ([1-9]|1[0-2]|2[1-5])$' "$logs/native.log" | tail -1 | cut -d' ' -f2 || true)
+        if [[ "$stage" =~ ^([1-9]|1[0-2]|2[1-5])$ ]]; then printf 'Video native stage: %s FAIL\n' "$stage"; fi
       fi
     fi
     if [[ "$app" == print ]]; then
